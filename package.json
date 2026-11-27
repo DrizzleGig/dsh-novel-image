@@ -1,0 +1,17 @@
+﻿{
+  "name": "dsh-novel-image",
+  "version": "0.0.0",
+  "description": "DSH 小说插件·图像：根据角色/场景/章节生成提示词或调用图像接口出图，管理封面、立绘与人物视觉一致性（0.0.0 占位，功能开发中）",
+  "type": "module",
+  "main": "index.js",
+  "exports": { ".": "./index.js" },
+  "files": ["index.js", "README.md", "LICENSE"],
+  "keywords": ["dsh", "deepseek-harness", "dsh-plugin", "novel", "novel-writing"],
+  "license": "MIT",
+  "author": "DrizzleGig",
+  "repository": { "type": "git", "url": "git+https://github.com/DrizzleGig/dsh-novel-image.git" },
+  "homepage": "https://github.com/DrizzleGig/dsh-novel-image",
+  "bugs": { "url": "https://github.com/DrizzleGig/dsh-novel-image/issues" },
+  "publishConfig": { "registry": "https://registry.npmjs.org/", "access": "public" },
+  "engines": { "node": ">=20" }
+}
