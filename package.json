@@ -1,17 +1,88 @@
-﻿{
+{
   "name": "dsh-novel-image",
-  "version": "0.0.0",
-  "description": "DSH 小说插件·图像：根据角色/场景/章节生成提示词或调用图像接口出图，管理封面、立绘与人物视觉一致性（0.0.0 占位，功能开发中）",
+  "version": "0.4.3",
+  "description": "DSH 小说插件·视觉设定：从正文抽取有原文依据的人物/场景视觉锚点，编译成适配不同生图工具的提示词包，并支持导入首稿读图回改；不训练模型、不自动出图。",
   "type": "module",
   "main": "index.js",
-  "exports": { ".": "./index.js" },
-  "files": ["index.js", "README.md", "LICENSE"],
-  "keywords": ["dsh", "deepseek-harness", "dsh-plugin", "novel", "novel-writing"],
+  "exports": {
+    ".": "./index.js",
+    "./remote": "./lib/remote.js",
+    "./client": "./client.js",
+    "./lib/*": "./lib/*",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "locale",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "node --test test/*.test.mjs",
+    "acceptance": "node scripts/acceptance-image-0.1.mjs",
+    "acceptance:0.2": "node scripts/acceptance-image-0.2.mjs",
+    "acceptance:0.3": "node scripts/acceptance-image-0.3.mjs",
+    "acceptance:0.3b": "node scripts/acceptance-image-0.3b.mjs",
+    "acceptance:0.4": "node scripts/acceptance-image-0.4.mjs"
+  },
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "novel",
+    "novel-writing",
+    "image",
+    "prompt",
+    "visual-canon"
+  ],
   "license": "MIT",
   "author": "DrizzleGig",
-  "repository": { "type": "git", "url": "git+https://github.com/DrizzleGig/dsh-novel-image.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DrizzleGig/dsh-novel-image.git"
+  },
   "homepage": "https://github.com/DrizzleGig/dsh-novel-image",
-  "bugs": { "url": "https://github.com/DrizzleGig/dsh-novel-image/issues" },
-  "publishConfig": { "registry": "https://registry.npmjs.org/", "access": "public" },
-  "engines": { "node": ">=20" }
+  "bugs": {
+    "url": "https://github.com/DrizzleGig/dsh-novel-image/issues"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-session": "*",
+    "@deepseek-ai/dsh-typert-protocol": "*"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh-session": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-typert-protocol": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  }
 }
+

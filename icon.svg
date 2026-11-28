@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-label="Novel visual canon">
+  <rect width="64" height="64" rx="14" fill="#2f4a3f"/>
+  <path d="M16 16h15c3 0 5 2 5 5v27c-2-2-4-3-7-3H16z" fill="#f4f1e8" opacity=".95"/>
+  <path d="M48 16H33c-3 0-5 2-5 5v27c2-2 4-3 7-3h13z" fill="#dbe6dd" opacity=".95"/>
+  <circle cx="24" cy="24" r="3.2" fill="#c58a3d"/>
+  <path d="M18 38l6-8 5 6 4-4 6 8H18z" fill="#4f7a62"/>
+  <path d="M39 21l5 3-5 3z" fill="#2f4a3f" opacity=".55"/>
+</svg>

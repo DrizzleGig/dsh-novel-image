@@ -1,0 +1,6 @@
+- insert:
+    - id: dsh-novel-image
+      name: dsh-novel-image
+      config: {}
+    - id: dsh-novel-image-remote
+      name: dsh-novel-image/remote
