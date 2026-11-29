@@ -1,6 +1,6 @@
 # dsh-novel-image
 
-[![npm](https://img.shields.io/badge/npm-v0.4.3-orange)](https://www.npmjs.com/package/dsh-novel-image)
+[![npm](https://img.shields.io/badge/npm-v0.4.4-orange)](https://www.npmjs.com/package/dsh-novel-image)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/DrizzleGig/dsh-novel-image?style=social)](https://github.com/DrizzleGig/dsh-novel-image)
 
@@ -132,7 +132,7 @@ npm i dsh-novel-image
 
 ## 共同作者
 
-0.4.3 共同作者：<a href="https://github.com/MiyueWinter"><img src="https://github.githubassets.com/favicons/favicon.svg" width="14" height="14" alt="GitHub"> MiyueWinter</a> —— 文案、测试、设计与开发。
+0.4.4 共同作者：<a href="https://github.com/MiyueWinter"><img src="https://github.githubassets.com/favicons/favicon.svg" width="14" height="14" alt="GitHub"> MiyueWinter</a> —— 文案、测试、设计与开发。
 
 ## 喜欢它?
 

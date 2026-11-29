@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 0.4.4 (2026-11-30)
+
+- **修复 npm 安装缺补丁**：`package.json.files` 加入 `cordis.patch.yml`，`npm pack` 确认 tarball 包含该文件；市场 PR 复核项。
+- `package.json` 增加 `contributors`：MiyueWinter（文案、测试、设计与开发）。
+- README npm badge / 共同作者版本更新到 0.4.4。
+- Node 测试 47 项。
+
 ## 0.4.3 (2026-11-28)
 
 - **修复插件页 locale 元数据报错**：重写 `locale/en.json` / `locale/zh-CN.json` 为单行合法 JSON，并新增 `test/locale.test.mjs` 防回归。
