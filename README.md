@@ -1,6 +1,6 @@
 # dsh-novel-image
 
-[![npm](https://img.shields.io/badge/npm-v0.4.4-orange)](https://www.npmjs.com/package/dsh-novel-image)
+[![npm](https://img.shields.io/badge/npm-v0.4.5-orange)](https://www.npmjs.com/package/dsh-novel-image)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/DrizzleGig/dsh-novel-image?style=social)](https://github.com/DrizzleGig/dsh-novel-image)
 
@@ -132,11 +132,11 @@ npm i dsh-novel-image
 
 ## 共同作者
 
-0.4.4 共同作者：<a href="https://github.com/MiyueWinter"><img src="https://github.githubassets.com/favicons/favicon.svg" width="14" height="14" alt="GitHub"> MiyueWinter</a> —— 文案、测试、设计与开发。
+0.4.5 共同作者：[@MiyueWinter](https://github.com/MiyueWinter) —— 文案、测试、设计与开发。
 
 ## 喜欢它?
 
-如果「dsh-novel-image」帮你把小说里的角色和场景变得更接近你想象的样子，欢迎在 <a href="https://github.com/DrizzleGig/dsh-novel-image"><img src="https://github.githubassets.com/favicons/favicon.svg" width="14" height="14" alt="GitHub"> GitHub</a> 点亮 ⭐，也欢迎 <a href="https://github.com/DrizzleGig/dsh-novel-image/issues">Issue</a> 或 <a href="https://github.com/DrizzleGig/dsh-novel-image/pulls">PR</a>。
+如果「dsh-novel-image」帮你把小说里的角色和场景变得更接近你想象的样子，欢迎在 [GitHub](https://github.com/DrizzleGig/dsh-novel-image) 点亮 ⭐，也欢迎提 [Issue](https://github.com/DrizzleGig/dsh-novel-image/issues) 或 [PR](https://github.com/DrizzleGig/dsh-novel-image/pulls)。
 
 ## 许可证
 

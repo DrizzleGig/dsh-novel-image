@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 0.4.5 (2026-11-30)
+
+- README 的「共同作者」「喜欢它？」「许可证」全部改为内嵌 Markdown 链接，确保 MiyueWinter / GitHub / Issue / PR / LICENSE 可点击。
+- npm badge 更新为 0.4.5；47 项测试不变。
+
 ## 0.4.4 (2026-11-30)
 
 - **修复 npm 安装缺补丁**：`package.json.files` 加入 `cordis.patch.yml`，`npm pack` 确认 tarball 包含该文件；市场 PR 复核项。
