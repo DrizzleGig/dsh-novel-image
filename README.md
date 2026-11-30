@@ -1,6 +1,6 @@
 # dsh-novel-image
 
-[![npm](https://img.shields.io/badge/npm-v0.4.5-orange)](https://www.npmjs.com/package/dsh-novel-image)
+[![npm](https://img.shields.io/badge/npm-v0.4.6-orange)](https://www.npmjs.com/package/dsh-novel-image)
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/DrizzleGig/dsh-novel-image?style=social)](https://github.com/DrizzleGig/dsh-novel-image)
 
@@ -130,9 +130,15 @@ npm i dsh-novel-image
 
 以上是自动化测试与模拟验收结果，**不代表所有外部服务和图形界面均已完成真实环境验证**。真实 ComfyUI、OpenAI 服务连接及 GUI 实测仍需后续验证，不应理解为已经全量跑通。
 
+## 和其他小说工具的区别
+
+- image 管人物/场景视觉锚点、生图提示词与首稿回改；fanfic/game 管文本 canon。
+- image 不自动出图、不训练模型；一个管画面，一个管文字依据，可配合 kit 的视觉设定使用。
+- **选型页**：<https://drizzlegig.github.io/dsh-novel-kit/>
+
 ## 共同作者
 
-0.4.5 共同作者：[@MiyueWinter](https://github.com/MiyueWinter) —— 文案、测试、设计与开发。
+0.4.6 共同作者：[@MiyueWinter](https://github.com/MiyueWinter) —— 文案、测试、设计与开发。
 
 ## 喜欢它?
 
@@ -142,6 +148,4 @@ npm i dsh-novel-image
 
 MIT License，见 [LICENSE](LICENSE)。
 
----
 
-> README 与市场简介会由作者再修改后确定；当前版本只保证技术事实与链接准确。
