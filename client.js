@@ -131,6 +131,23 @@ window.__ModuleLoader__.load({
 
     function Panel({ sessionId, remote }) {
       const [tab, setTab] = React.useState("canon");
+      const [selected, select] = React.useState(null);
+      const preferred = selected?.sessionId === sessionId ? selected.workId : "";
+      // Remount all book-local state together. Late callbacks can only update
+      // their unmounted book, even when switching from A to B and back to A.
+      return h(WorkPanel, {
+        key: JSON.stringify([sessionId, preferred]), sessionId, remote, tab, setTab,
+        preferred, selectBook: workId => select({ sessionId, workId }),
+      });
+    }
+
+    function WorkPanel({ sessionId, remote, tab, setTab, preferred, selectBook }) {
+      const mounted = React.useRef(true);
+      const jobRequest = React.useRef(0);
+      React.useEffect(() => {
+        mounted.current = true;
+        return () => { mounted.current = false; };
+      }, []);
       const [phase, setPhase] = React.useState("loading");
       const [error, setError] = React.useState("");
       const [notice, setNotice] = React.useState("");
@@ -145,7 +162,8 @@ window.__ModuleLoader__.load({
       const [task, setTask] = React.useState("cover");
       const [profileId, setProfileId] = React.useState("natural-zh");
       const [platformId, setPlatformId] = React.useState("qidian");
-      const [pack, setPack] = React.useState(null);
+      const [compiled, setPack] = React.useState(null);
+      const pack = compiled?.workId === workId && compiled?.input?.canonRevision === canon?.revision ? compiled : null;
       const [paste, setPaste] = React.useState("");
       const [draft, setDraft] = React.useState(null);
       const [draftPreview, setDraftPreview] = React.useState("");
@@ -249,15 +267,16 @@ window.__ModuleLoader__.load({
 
       const loadJobs = async (id) => {
         if (!id) return;
+        const request = ++jobRequest.current;
         try {
           const value = unwrap(await remote.listJobs(sessionId, { workId: id }));
-          setJobs(value.jobs ?? []);
+          if (request === jobRequest.current) setJobs(value.jobs ?? []);
         } catch {
-          setJobs([]);
+          if (request === jobRequest.current) setJobs([]);
         }
       };
 
-      const refresh = async (preferred) => {
+      const refresh = async () => {
         setError("");
         if (!remote?.status) {
           setError("右栏连接未就绪：请重新打开「图像」面板，或重装插件后再试。");
@@ -303,8 +322,7 @@ window.__ModuleLoader__.load({
           characterNames: importNames.split(/[，,、\s]+/).map((item) => item.trim()).filter(Boolean),
         }));
         setImportText("");
-        await refresh(value.workId);
-        flash("已导入并生成初版视觉设定");
+        if (mounted.current) selectBook(value.workId);
       });
 
       const doCompile = () => run(async () => {
@@ -317,8 +335,8 @@ window.__ModuleLoader__.load({
           includeDraft: true,
           styleId: styleId || undefined,
         }));
-        setPack(value);
         const text = unwrap(await remote.exportPack(sessionId, { workId, packId: value.packId, format: "text" }));
+        setPack(value);
         setPaste(text.content || "");
         flash("提示词包已生成");
       });
@@ -554,38 +572,57 @@ window.__ModuleLoader__.load({
         const profileId = providerKind === "mock"
           ? "mock"
           : (providerLabel.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || `${providerKind}-local`);
+        if (providerKind === "openai-compatible" && providerCredential.trim() &&
+            !/^env:[A-Za-z_][A-Za-z0-9_]*$/.test(providerCredential.trim())) {
+          setProviderCredential("");
+          throw new Error("请只填写 env:环境变量名，不能直接粘贴密钥。");
+        }
         const saved = unwrap(await remote.saveProvider(sessionId, {
           profileId, label: providerLabel.trim() || profileId, kind: providerKind,
           endpoint: providerEndpoint.trim(), model: providerModel.trim(),
-          workflowId: providerWorkflow.trim(), credentialRef: providerCredential.trim(),
+          workflowId: providerWorkflow.trim(), credentialRef: providerKind === "openai-compatible" ? providerCredential.trim() : "",
           capabilities: { referenceImages: Number(providerReferenceImages || 0), edit: providerEdit },
           maxAttempts: Number(providerMaxAttempts || 1),
           retryDelayMs: Number(providerRetryDelay || 0),
           minIntervalMs: Number(providerMinInterval || 0),
         }));
         await loadProviders();
+        setProviderCredential("");
         setJobProvider(saved.profileId);
         flash(`provider 已保存：${saved.profileId}（未测试连接）`);
       });
 
+      const monitorJob = async (submit) => {
+        const timer = setInterval(() => {
+          if (mounted.current) void loadJobs(workId);
+        }, 1000);
+        try {
+          return unwrap(await submit());
+        } finally {
+          clearInterval(timer);
+          if (mounted.current) {
+            await loadJobs(workId);
+            await loadAssets(workId);
+          }
+        }
+      };
+
       const doSubmitJob = () => run(async () => {
         if (!pack?.packId) throw new Error("先在提示词 Tab 编译一个提示词包。");
-        const value = unwrap(await remote.submitJob(sessionId, { workId, packId: pack.packId, providerId: jobProvider }));
-        await loadJobs(workId);
-        await loadAssets(workId);
+        const value = await monitorJob(() => remote.submitJob(sessionId, { workId, packId: pack.packId, providerId: jobProvider }));
         flash(value.job?.status === "succeeded" ? `任务成功：${value.job.result?.assetIds?.length ?? 0} 张结果已入资产库` : `任务状态：${value.job?.status ?? "unknown"}`);
       });
 
-      const doCancelJob = (job) => run(async () => {
-        const value = unwrap(await remote.cancelJob(sessionId, { workId, jobId: job.jobId }));
-        await loadJobs(workId);
-        flash(`任务状态：${value.status}`);
-      });
+      const doCancelJob = async (job) => {
+        try {
+          const value = unwrap(await remote.cancelJob(sessionId, { workId, jobId: job.jobId }));
+          await loadJobs(workId);
+          flash(value.status === "stopped-local" ? "已在本地停止，远端可能仍在执行" : value.status);
+        } catch (e) { setError(String(e?.message ?? e)); }
+      };
 
       const doRetryJob = (job) => run(async () => {
-        const value = unwrap(await remote.retryJob(sessionId, { workId, jobId: job.jobId }));
-        await loadJobs(workId);
-        await loadAssets(workId);
+        const value = await monitorJob(() => remote.retryJob(sessionId, { workId, jobId: job.jobId }));
         flash(`重试任务：${value.job?.status ?? "unknown"}`);
       });
 
@@ -619,7 +656,7 @@ window.__ModuleLoader__.load({
       return h("div", { style: { ...S.root, background: theme.bg } },
         h("div", { style: S.row },
           h("h2", { style: S.title }, "视觉设定"),
-          h("span", { style: { ...S.chip(C.faint), marginLeft: "auto" } }, "0.4.3"),
+          h("span", { style: { ...S.chip(C.faint), marginLeft: "auto" } }, data?.version ?? "图像"),
         ),
         h("div", { style: S.sub }, "从正文长出有原文依据的设定；出图仍用外部工具。"),
         h("div", { style: { ...S.row, gap: 4, marginBottom: 8 } },
@@ -640,7 +677,7 @@ window.__ModuleLoader__.load({
 
         h("div", { style: S.card },
           h("div", { style: S.row },
-            h("select", { style: { ...S.input, flex: 1 }, value: workId, onChange: (event) => { const id = event.target.value; setWorkId(id); loadCanon(id); loadAssets(id); loadCritiques(id); loadStyles(id); loadJobs(id); } },
+            h("select", { style: { ...S.input, flex: 1 }, value: workId, onChange: (event) => selectBook(event.target.value) },
               works.length ? works.map((work) => h("option", { key: work.workId, value: work.workId }, `${work.title}（${work.chapterCount}章）`)) : h("option", { value: "" }, "还没有作品"),
             ),
             h("button", { style: S.ghost, onClick: () => refresh() }, "刷新"),
@@ -903,13 +940,19 @@ window.__ModuleLoader__.load({
               providers.map((provider) => h("option", { key: provider.profileId, value: provider.profileId }, `${provider.label}（${provider.kind}）`)),
             ),
             h("div", { style: { color: C.muted, fontSize: 11.5, marginTop: 4 } }, current ? `端点：${current.endpoint || "—"}；状态：${current.status}` : "还没有 provider；在下方登记。"),
+            current?.invalidCredential ? h("div", { style: { color: C.danger } }, "旧配置含无效凭据。请在下方清除，并更换曾粘贴的密钥。") : null,
             current ? h("div", { style: { ...S.row, marginTop: 4 } }, h("button", { style: S.ghost, disabled: busy, onClick: () => doTestProvider(current.profileId) }, "测试连接"), providerTestResult ? h("span", { style: { color: providerTestResult.ok ? C.ok : C.danger, fontSize: 11.5 } }, providerTestResult.detail) : null) : null,
             h("div", { style: { ...S.row, marginTop: 8 } },
               h("button", { style: S.primary, disabled: busy || !pack, onClick: doSubmitJob }, pack ? "提交当前提示词包" : "先编译提示词包"),
-              h("button", { style: S.ghost, disabled: busy, onClick: () => loadJobs(workId) }, "刷新任务"),
+              h("button", { style: S.ghost, onClick: () => loadJobs(workId) }, "刷新任务"),
             ),
             h("details", { style: { marginTop: 8 } },
               h("summary", { style: { cursor: "pointer", color: C.muted, fontSize: 12 } }, "登记 / 修改 provider"),
+              current?.invalidCredential ? h("button", { style: S.ghost, disabled: busy, onClick: () => run(async () => {
+                unwrap(await remote.saveProvider(sessionId, { ...current, credentialRef: "" }));
+                await loadProviders();
+                flash("已清除旧凭据，其他配置已保留");
+              }) }, "清除所选配置的无效凭据") : null,
               h("div", { style: S.label }, "名称"),
               h("input", { style: S.input, value: providerLabel, onChange: (event) => setProviderLabel(event.target.value), placeholder: "本地 ComfyUI" }),
               h("div", { style: S.label }, "类型"),
@@ -927,7 +970,7 @@ window.__ModuleLoader__.load({
               providerKind === "comfyui" ? h("div", null,
                 h("div", { style: S.label }, "Workflow ID"),
                 h("input", { style: S.input, value: providerWorkflow, onChange: (event) => setProviderWorkflow(event.target.value), placeholder: "先用 image_save_workflow 存模板" }),
-                h("div", { style: S.label }, "参考图上限"),
+                h("div", { style: S.label }, "参考图上限（模板依次使用 {{ref_image}}、{{ref_image_2}} 等）"),
                 h("input", { style: S.input, type: "number", min: 0, max: 4, value: providerReferenceImages, onChange: (event) => setProviderReferenceImages(event.target.value) }),
               ) : null,
               providerKind === "openai-compatible" ? h("div", null,
@@ -950,8 +993,9 @@ window.__ModuleLoader__.load({
               h("span", { style: { flex: 1, fontSize: 11.5, color: C.muted } }, `${job.providerProfileId} · ${new Date(job.createdAt).toLocaleString()} · 尝试 ${job.attempts ?? 1}`),
               h("button", { style: S.ghost, onClick: () => loadJobs(workId) }, "刷新"),
               ["failed", "cancelled", "stopped-local"].includes(job.status) ? h("button", { style: S.ghost, disabled: busy, onClick: () => doRetryJob(job) }, "重试") : null,
-              ["succeeded", "failed", "cancelled", "stopped-local"].includes(job.status) ? null : h("button", { style: S.ghost, disabled: busy, onClick: () => doCancelJob(job) }, "取消"),
+              ["succeeded", "failed", "cancelled", "stopped-local"].includes(job.status) ? null : h("button", { style: S.ghost, onClick: () => doCancelJob(job) }, "取消"),
             ),
+            job.status === "stopped-local" ? h("div", { style: { color: C.warn } }, "仅本地停止，远端可能仍在执行，请核实后再重试。") : null,
             job.errorMessage ? h("div", { style: { color: C.danger, fontSize: 11.5, marginTop: 4 } }, `${job.errorCode ?? "error"}：${job.errorMessage}`) : null,
             job.result?.assetIds?.length ? h("div", { style: { color: C.muted, fontSize: 11.5, marginTop: 4 } }, `结果资产：${job.result.assetIds.join("、")}（去「资产」查看）`) : null,
           )) : h("div", { style: { ...S.card, color: C.muted } }, "还没有任务。先编译提示词包，再提交到 mock/ComfyUI/API。"),

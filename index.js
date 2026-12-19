@@ -3,7 +3,7 @@
  *
  * Registers model-facing tools. All persistence lives under
  * `<workspace>/.dsh-novel-image/`; this plugin never writes another novel
- * plugin's directory and never trains or calls an image model.
+ * plugin's directory. Generation requires an explicit job submission.
  */
 import { ImageService } from "./lib/service.mjs";
 import { listProfiles } from "./lib/prompt/profiles.mjs";
@@ -669,6 +669,7 @@ const tools = [
         fail("endpoint-not-allowed", "模型工具只能登记本机 ComfyUI；远程端点请在插件界面配置");
       }
       const service = await serviceFor(args, exec);
+      if (Object.hasOwn(args, "credentialRef")) fail("bad-credential-ref", "请在插件界面配置凭据引用");
       return service.saveProvider(args);
     }),
   },
@@ -776,6 +777,7 @@ const tools = [
       type: "object",
       properties: {
         dir: dirParam,
+        maxChapterIndex: { type: "integer", minimum: 1 },
         workId: { type: "string" },
         text: { type: "string", description: "更新后的完整正文（TXT/MD 文本）" },
       },
@@ -785,7 +787,7 @@ const tools = [
     output,
     execute: guarded(async (args, exec) => {
       const service = await serviceFor(args, exec);
-      return service.incrementalPlan({ workId: String(args.workId), text: String(args.text) });
+      return service.incrementalPlan({ workId: String(args.workId), text: String(args.text), maxChapterIndex: args.maxChapterIndex });
     }),
   },
   {

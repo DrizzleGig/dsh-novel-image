@@ -72,6 +72,15 @@ DSH 小说插件系列的“视觉设定”层。它不训练模型，也不自�
 - **增量**：`image_incremental_plan` / `image_apply_incremental`；重抽保留 locked/confirmed 锚点与变体。
 - 真实网络实测后置；0.4 的自动重试只覆盖 429，5xx/超时不自动重试。
 
+## 0.4.7 升级与使用
+
+- 旧提示词包缺少章节边界校验标记。请从当前作品重新编译，再导出、读图或提交。旧包和资产保留。
+- 新作品未设章节上限时，增量导入可跟随新增章节。旧版没有记录上限的来源，默认沿用原上限。先用 image_incremental_plan 查看 excludedChapters，确认后在规划和应用时传入相同的 maxChapterIndex。需要新章设定时启用 reextract。单独收窄过的设定范围在未指定新上限时保留。
+- 只在凭据引用框填写 env:NAME。发现旧配置误填密钥时，在任务页选择该配置，展开“登记 / 修改 provider”并清除无效凭据。清除后请更换原密钥。程序不会自动扫描或改写旧配置。
+- ComfyUI 第 1 张参考图沿用 {{ref_image}}，第 2 至 4 张依次使用 {{ref_image_2}}、{{ref_image_3}}、{{ref_image_4}}。每个槽位要出现在节点 inputs 中。缺少对应槽位时整项任务失败，参考图不上传。
+- stopped-local 表示本地停止，不保证外部服务停止或退款。重试前请先检查远端。最小提交间隔在同一 Host 进程内按工作区和 provider 生效，包含 HTTP 429 重试。重启后重新计时。
+- 单个 Host 内的面板和工具共享作品写入锁。增量写入期间的 incremental.pending.json 保存变更前的数据，成功后移除。发生中断时，下次访问该作品会尝试恢复。请勿用多个 Host 同时写同一工作区。
+
 ## 数据目录
 
 ```
@@ -88,7 +97,7 @@ DSH 小说插件系列的“视觉设定”层。它不训练模型，也不自�
     assets/<assetId>/...    # 参考图/约稿图（0.2）
     styles/<styleId>.json   # 参考图学习出的风格档案（0.2）
     jobs/<jobId>.json       # 生图任务（0.3）
-    workflows/<id>.json     # ComfyUI 模板（0.3）
+  workflows/<id>.json     # ComfyUI 模板（0.3）
   profiles/providers/<id>.json # 生图 provider（0.3）
 ```
 

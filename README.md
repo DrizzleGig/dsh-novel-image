@@ -1,8 +1,8 @@
 # dsh-novel-image
 
-[![npm](https://img.shields.io/badge/npm-v0.4.6-orange)](https://www.npmjs.com/package/dsh-novel-image)
-[![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![GitHub stars](https://img.shields.io/github/stars/DrizzleGig/dsh-novel-image?style=social)](https://github.com/DrizzleGig/dsh-novel-image)
+[![npm](https://img.shields.io/npm/v/dsh-novel-image.svg)](https://www.npmjs.com/package/dsh-novel-image)
+[![license](https://img.shields.io/npm/l/dsh-novel-image.svg)](https://github.com/DrizzleGig/dsh-novel-image/blob/main/LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/DrizzleGig/dsh-novel-image.svg?style=social)](https://github.com/DrizzleGig/dsh-novel-image/stargazers)
 
 让小说里的角色和场景，拥有看得见的样子。
 
@@ -118,7 +118,7 @@ npm i dsh-novel-image
 
 ## 验证与当前状态
 
-当前版本包含 **47 项 Node 测试**。
+0.4.7 包含 **64 项 Node 测试**。
 
 | 阶段 | 模拟验收 |
 |---|---|
@@ -138,9 +138,9 @@ npm i dsh-novel-image
 
 ## 共同作者
 
-0.4.6 共同作者：[@MiyueWinter](https://github.com/MiyueWinter) —— 文案、测试、设计与开发。
+[@MiyueWinter](https://github.com/MiyueWinter) —— 文案、测试、设计与开发。
 
-## 喜欢它?
+## 喜欢它？
 
 如果「dsh-novel-image」帮你把小说里的角色和场景变得更接近你想象的样子，欢迎在 [GitHub](https://github.com/DrizzleGig/dsh-novel-image) 点亮 ⭐，也欢迎提 [Issue](https://github.com/DrizzleGig/dsh-novel-image/issues) 或 [PR](https://github.com/DrizzleGig/dsh-novel-image/pulls)。
 
