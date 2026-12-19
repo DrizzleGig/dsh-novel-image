@@ -41,11 +41,11 @@ test("panel remote forwards learned style and reports the packaged version", asy
 
 // Minimal hook renderer. A different element key unmounts the old component,
 // but outstanding promises keep their original state setters.
-async function mount(remote) {
+async function mount(remote, runtime = {}) {
   let mod, Panel, cells, cursor;
   const window = { __ModuleLoader__: { load(value) { mod = value; } } };
   runInNewContext(await fs.readFile(new URL("../client.js", import.meta.url), "utf8"),
-    { window, console, setTimeout() {}, setInterval() {}, clearInterval() {} });
+    { window, console, setTimeout() {}, setInterval() {}, clearInterval() {}, ...runtime });
   const react = {
     createElement: (tag, props, ...children) => ({ tag, props, children }),
     useState(initial) {
@@ -126,4 +126,119 @@ test("switching books clears the last prompt and ignores late results", async ()
   assert.ok(shown("test-version"));
   await ui.click("任务");
   assert.ok(ui.button("先编译提示词包").disabled);
+});
+
+const mockPanel = (remote = {}, runtime = {}) => mount({
+  status: async () => ({ works: [{ workId: "book", title: "合成" }] }),
+  getCanon: async () => ({ workId: "book", revision: 1, maxChapterIndex: 1, characters: [], scenes: [], cover: { title: "风雪夜归人" } }),
+  listAssets: async () => ({}), listStyles: async () => ({}),
+  listProviders: async () => ({ providers: [{ profileId: "mock", kind: "mock" }] }),
+  listCritiques: async () => ({}), listJobs: async () => ({}),
+  compile: async () => ({ workId: "book", packId: "p", input: { canonRevision: 1, maxChapterIndex: 1 }, output: { positive: "draw" } }),
+  exportPack: async () => ({ content: "draw" }),
+  ...remote,
+}, runtime);
+const edit = (ui, key, value, next) => ui.render().find(n => n.props?.[key] === value).props.onChange({ target: { value: next } });
+
+test("two Chinese labels save distinct connections and only explicit editing updates one", async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "image-label-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const s = await new ImageService({ dir }).init();
+  // refresh() waits for the on-disk provider list before showing the tabs.
+  let providerRead;
+  const ui = await mockPanel({
+    saveProvider: (_, opts) => s.saveProvider(opts),
+    listProviders: () => {
+      providerRead = s.listProviders().then(providers => ({ providers }));
+      return providerRead;
+    },
+  });
+  await providerRead;
+  await ui.settle();
+  assert.ok(ui.button("任务"), "panel ready after loading providers");
+  await ui.click("任务");
+  for (const label of ["本地绘图", "备用绘图"]) {
+    edit(ui, "placeholder", "本地 ComfyUI", label);
+    await ui.click("保存 provider");
+  }
+  await ui.click("编辑所选连接");
+  edit(ui, "placeholder", "本地 ComfyUI", "第二台");
+  await ui.click("保存 provider");
+  assert.deepEqual((await s.listProviders()).slice(1).map(p => p.label).sort(), ["本地绘图", "第二台"].sort());
+});
+
+test("revocation disables the current submission in the panel", async () => {
+  const ui = await mockPanel({
+    listAssets: async () => ({ assets: [{ assetId: "asset", reference: true, kind: "face" }] }),
+    setAssetReference: async () => ({}),
+  });
+  await ui.click("提示词");
+  await ui.click("编译提示词包");
+  await ui.click("任务");
+  assert.equal(ui.button("提交当前提示词包").disabled, false);
+  await ui.click("资产");
+  await ui.click("取消参考");
+  await ui.click("任务");
+  assert(ui.button("先编译提示词包").disabled);
+});
+
+test("cover export re-evaluates an edited layout, draws the whole short title in the right column", async () => {
+  const { planCover } = await import("../lib/cover/plan.mjs");
+  const ui = await mockPanel({ coverPlan: (_, opts) => planCover({ ...opts, platform: { width: 600, height: 800 } }) }, {
+    Image: class { set src(_) { this.onload(); } },
+    FileReader: class { readAsDataURL() { this.result = "image"; this.onload(); } },
+    document: { createElement: () => ({ click() {} }) },
+  });
+  await ui.click("封面");
+  let band;
+  const labels = [];
+  const ctx = { drawImage() {}, fillRect(...args) { band = args; }, measureText(text) { return { width: 18 * text.length }; },
+    fillText(text, x) { labels.push([text, x]); } };
+  ui.render().find(n => n.tag === "canvas").props.ref.current = { getContext: () => ctx, toDataURL: () => "image" };
+  await ui.render().find(n => n.props?.type === "file").props.onChange({ target: { files: [{}] } });
+  await ui.click("生成构图方案");
+  edit(ui, "value", "top", "split");
+  await ui.click("导出叠字 PNG");
+  assert.deepEqual(band, [330, 0, 270, 800]);
+  assert.deepEqual(labels, [["风雪夜归人", 465]]);
+});
+
+test("slow job refresh stays single-flight and reveals a cancel action", async () => {
+  let finish, tick, respond, requests = 0;
+  const ui = await mockPanel({
+    submitJob: () => new Promise(resolve => { finish = resolve; }),
+    listJobs: async () => {
+      if (!finish) return {};
+      requests++;
+      return new Promise(resolve => { respond = resolve; });
+    },
+  }, { setInterval(fn) { tick = fn; } });
+  await ui.click("提示词");
+  await ui.click("编译提示词包");
+  await ui.click("任务");
+  const pending = ui.click("提交当前提示词包");
+  tick(); tick(); tick();
+  await ui.settle();
+  assert.equal(requests, 1);
+  respond({ jobs: [{ jobId: "running", status: "running" }] });
+  await ui.settle();
+  assert(ui.button("取消"));
+  finish({ job: { status: "succeeded" } });
+  await ui.settle();
+  respond({ jobs: [] });
+  await pending;
+});
+
+test("retrieval and confirmed regeneration send different actions", async () => {
+  const actions = [];
+  const ui = await mockPanel({
+    listJobs: async () => ({ jobs: [{ jobId: "j", target: { digest: "d", kind: "comfyui" }, remoteId: "p", status: "failed" }] }),
+    retryJob: async (_, opts) => { actions.push([opts.recoverOnly, opts.regenerate]); return { job: {} }; },
+  });
+  await ui.click("任务");
+  await ui.click("取回已有结果");
+  await ui.click("重新生成");
+  assert.deepEqual(actions, [[true, false]]);
+  await ui.click("确认重新生成");
+  assert.deepEqual(actions[1], [false, true]);
 });

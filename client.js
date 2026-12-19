@@ -143,7 +143,7 @@ window.__ModuleLoader__.load({
 
     function WorkPanel({ sessionId, remote, tab, setTab, preferred, selectBook }) {
       const mounted = React.useRef(true);
-      const jobRequest = React.useRef(0);
+      const jobRequest = React.useRef(null);
       React.useEffect(() => {
         mounted.current = true;
         return () => { mounted.current = false; };
@@ -162,6 +162,8 @@ window.__ModuleLoader__.load({
       const [task, setTask] = React.useState("cover");
       const [profileId, setProfileId] = React.useState("natural-zh");
       const [platformId, setPlatformId] = React.useState("qidian");
+      const [archive, setArchive] = React.useState(null);
+      const [includeDraft, setIncludeDraft] = React.useState(true);
       const [compiled, setPack] = React.useState(null);
       const pack = compiled?.workId === workId && compiled?.input?.canonRevision === canon?.revision ? compiled : null;
       const [paste, setPaste] = React.useState("");
@@ -196,6 +198,8 @@ window.__ModuleLoader__.load({
       const [providers, setProviders] = React.useState([]);
       const [jobs, setJobs] = React.useState([]);
       const [jobProvider, setJobProvider] = React.useState("mock");
+      const [editing, setEditing] = React.useState(null);
+      const [regenerateId, setRegenerateId] = React.useState("");
       const [providerLabel, setProviderLabel] = React.useState("");
       const [providerKind, setProviderKind] = React.useState("comfyui");
       const [providerEndpoint, setProviderEndpoint] = React.useState("http://127.0.0.1:8188");
@@ -220,6 +224,7 @@ window.__ModuleLoader__.load({
         if (!id) return;
         try {
           const value = unwrap(await remote.getCanon(sessionId, { workId: id }));
+          setArchive(null);
           setCanon(value);
         } catch (e) {
           setError(String(e?.message ?? e));
@@ -265,15 +270,14 @@ window.__ModuleLoader__.load({
         }
       };
 
-      const loadJobs = async (id) => {
-        if (!id) return;
-        const request = ++jobRequest.current;
-        try {
-          const value = unwrap(await remote.listJobs(sessionId, { workId: id }));
-          if (request === jobRequest.current) setJobs(value.jobs ?? []);
-        } catch {
-          if (request === jobRequest.current) setJobs([]);
-        }
+      // Never supersede a slow but valid response with the next timer tick.
+      const loadJobs = (id) => {
+        if (!id || jobRequest.current) return jobRequest.current;
+        jobRequest.current = Promise.resolve().then(() => remote.listJobs(sessionId, { workId: id }))
+          .then(result => { if (mounted.current) setJobs(unwrap(result).jobs ?? []); })
+          .catch(error => { if (mounted.current) setError(String(error?.message ?? error)); })
+          .finally(() => { jobRequest.current = null; });
+        return jobRequest.current;
       };
 
       const refresh = async () => {
@@ -332,13 +336,28 @@ window.__ModuleLoader__.load({
           platformId: task === "cover" ? platformId : undefined,
           chapterIndex: canon?.maxChapterIndex,
           characterIds: canon?.characters?.map((character) => character.characterId) ?? [],
-          includeDraft: true,
+          includeDraft,
           styleId: styleId || undefined,
         }));
         const text = unwrap(await remote.exportPack(sessionId, { workId, packId: value.packId, format: "text" }));
         setPack(value);
+        setDraft(null);
+        setDraftPreview("");
+        setCritique(null);
+        setRevision(null);
+        setComparison(null);
         setPaste(text.content || "");
         flash("提示词包已生成");
+      });
+
+      const doReextract = () => run(async () => {
+        const value = unwrap(await remote.extractCanon(sessionId, {
+          workId, expectedRevision: canon.revision, characterNames: canon.characters.map(c => c.name),
+        }));
+        setCanon(value);
+        setArchive(null);
+        setPack(null);
+        flash("已按当前章节范围重新抽取，请检查并编译");
       });
 
       const doAnchor = (anchorId, patch) => run(async () => {
@@ -443,8 +462,10 @@ window.__ModuleLoader__.load({
           characterId: asset?.characterId || assetCharacter || undefined,
           kind: asset?.kind || assetKind,
         }));
+        setPack(null);
+        setPaste("");
         await loadAssets(workId);
-        flash(reference ? "已设为角色参考图；重新编译后进入参考图槽位" : "已取消参考图");
+        flash(reference ? "已设为角色参考图；重新编译后进入参考图槽位" : "已取消参考图，请重新编译");
       });
 
       const doAnalyzeStyle = (asset) => run(async () => {
@@ -486,21 +507,25 @@ window.__ModuleLoader__.load({
         flash(`文件夹导入 ${ok}/${list.length} 张；可逐张学风格`);
       });
 
-      const doCoverPlan = () => run(async () => {
+      const requestCoverPlan = async () => {
         const value = unwrap(await remote.coverPlan(sessionId, {
           workId, platformId, layout: coverLayout,
           title: coverTitle || canon?.cover?.title || "",
           author: coverAuthor || canon?.cover?.author || "",
         }));
         setCoverPlan(value);
+        return value;
+      };
+      const doCoverPlan = () => run(async () => {
+        await requestCoverPlan();
         flash("封面构图方案已生成");
       });
-
-      const drawCover = () => {
+      const resetCover = () => { setCoverPlan(null); setCoverResult(""); };
+      const changePlatform = event => { setPlatformId(event.target.value); resetCover(); };
+      const drawCover = (plan) => {
         if (!coverImage) throw new Error("先选一张底图。");
         const canvas = coverCanvas.current;
         if (!canvas) throw new Error("画布未就绪。");
-        const plan = coverPlan;
         const width = plan?.platform?.width || 768;
         const height = plan?.platform?.height || 1024;
         canvas.width = width;
@@ -513,7 +538,7 @@ window.__ModuleLoader__.load({
               ctx.drawImage(image, 0, 0, width, height);
               const title = coverTitle || canon?.cover?.title || "未命名作品";
               const author = coverAuthor || canon?.cover?.author || "";
-              const safe = coverPlan?.safeArea;
+              const safe = plan.safeArea;
               const layout = coverLayout;
               const bandX = Math.round(width * ((safe?.leftPct ?? (layout === "split" ? 55 : 0)) / 100));
               const bandY = Math.round(height * ((safe?.topPct ?? (layout === "bottom" ? 72 : layout === "center" ? 36 : 0)) / 100));
@@ -559,7 +584,7 @@ window.__ModuleLoader__.load({
       };
 
       const doExportCover = () => run(async () => {
-        const dataUrl = await drawCover();
+        const dataUrl = await drawCover(await requestCoverPlan());
         setCoverResult(dataUrl);
         const link = document.createElement("a");
         link.href = dataUrl;
@@ -568,26 +593,43 @@ window.__ModuleLoader__.load({
         flash("封面已导出 PNG（叠加标题/作者）");
       });
 
+      const editProvider = provider => {
+        setEditing(provider);
+        setProviderLabel(provider?.label ?? "");
+        setProviderKind(provider?.kind ?? "comfyui");
+        setProviderEndpoint(provider?.endpoint ?? "http://127.0.0.1:8188");
+        setProviderWorkflow(provider?.workflowId ?? "");
+        setProviderModel(provider?.model ?? "");
+        setProviderCredential("");
+        setProviderEdit(provider?.capabilities?.edit ?? false);
+        setProviderReferenceImages(String(provider?.capabilities?.referenceImages ?? 1));
+        setProviderMaxAttempts(String(provider?.maxAttempts ?? 1));
+        setProviderRetryDelay(String(provider?.retryDelayMs ?? 800));
+        setProviderMinInterval(String(provider?.minIntervalMs ?? 0));
+      };
       const doSaveProvider = () => run(async () => {
-        const profileId = providerKind === "mock"
-          ? "mock"
-          : (providerLabel.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || `${providerKind}-local`);
+        if (editing?.credentialConfigured && !providerCredential.trim() &&
+            (editing.endpoint !== providerEndpoint.trim() || editing.kind !== providerKind)) {
+          throw new Error("目标已变化，请重新填写凭据引用或新建连接。");
+        }
         if (providerKind === "openai-compatible" && providerCredential.trim() &&
             !/^env:[A-Za-z_][A-Za-z0-9_]*$/.test(providerCredential.trim())) {
           setProviderCredential("");
           throw new Error("请只填写 env:环境变量名，不能直接粘贴密钥。");
         }
         const saved = unwrap(await remote.saveProvider(sessionId, {
-          profileId, label: providerLabel.trim() || profileId, kind: providerKind,
+          profileId: editing?.profileId, label: providerLabel.trim() || providerKind, kind: providerKind,
           endpoint: providerEndpoint.trim(), model: providerModel.trim(),
-          workflowId: providerWorkflow.trim(), credentialRef: providerKind === "openai-compatible" ? providerCredential.trim() : "",
+          workflowId: providerWorkflow.trim(),
+          ...(providerKind === "openai-compatible" && providerCredential.trim() ? { credentialRef: providerCredential.trim() } : {}),
           capabilities: { referenceImages: Number(providerReferenceImages || 0), edit: providerEdit },
           maxAttempts: Number(providerMaxAttempts || 1),
           retryDelayMs: Number(providerRetryDelay || 0),
           minIntervalMs: Number(providerMinInterval || 0),
         }));
         await loadProviders();
-        setProviderCredential("");
+        editProvider(null);
+        setProviderTestResult(null);
         setJobProvider(saved.profileId);
         flash(`provider 已保存：${saved.profileId}（未测试连接）`);
       });
@@ -601,6 +643,7 @@ window.__ModuleLoader__.load({
         } finally {
           clearInterval(timer);
           if (mounted.current) {
+            await jobRequest.current;
             await loadJobs(workId);
             await loadAssets(workId);
           }
@@ -609,7 +652,12 @@ window.__ModuleLoader__.load({
 
       const doSubmitJob = () => run(async () => {
         if (!pack?.packId) throw new Error("先在提示词 Tab 编译一个提示词包。");
-        const value = await monitorJob(() => remote.submitJob(sessionId, { workId, packId: pack.packId, providerId: jobProvider }));
+        const current = providers.find(p => p.profileId === jobProvider);
+        if (!current || current.targetError) throw new Error("请检查连接并刷新");
+        const value = await monitorJob(() => remote.submitJob(sessionId, {
+          workId, packId: pack.packId, providerId: jobProvider, expectedTarget: current.targetDigest,
+        }));
+        if (value.duplicate) return flash("已复用任务 " + value.job.jobId + " · " + value.job.status);
         flash(value.job?.status === "succeeded" ? `任务成功：${value.job.result?.assetIds?.length ?? 0} 张结果已入资产库` : `任务状态：${value.job?.status ?? "unknown"}`);
       });
 
@@ -621,9 +669,12 @@ window.__ModuleLoader__.load({
         } catch (e) { setError(String(e?.message ?? e)); }
       };
 
-      const doRetryJob = (job) => run(async () => {
-        const value = await monitorJob(() => remote.retryJob(sessionId, { workId, jobId: job.jobId }));
-        flash(`重试任务：${value.job?.status ?? "unknown"}`);
+      const doRetryJob = (job, regenerate = false) => run(async () => {
+        setRegenerateId("");
+        const value = await monitorJob(() => remote.retryJob(sessionId, {
+          workId, jobId: job.jobId, regenerate, recoverOnly: !regenerate,
+        }));
+        flash((regenerate ? "重新生成 " : "取回结果 ") + value.job.status);
       });
 
       const doTestProvider = (providerId) => run(async () => {
@@ -717,6 +768,25 @@ window.__ModuleLoader__.load({
         if (!canon) return h("div", { style: S.card }, "先导入作品。");
         return h("div", null,
           h("div", { style: S.sub }, `revision ${canon.revision} · 剧透边界第 ${canon.maxChapterIndex} 章 · ${canon.style?.genre ?? "通用"} / ${canon.style?.medium ?? ""}`),
+          h("div", { style: S.row },
+            h("button", { style: S.ghost, disabled: busy, onClick: doReextract }, "按当前范围重新抽取"),
+            (canon.hiddenCount || canon.reviewCount) ? h("button", {
+              style: S.ghost, disabled: busy, onClick: () => run(async () => {
+                if (archive) return setArchive(null);
+                setArchive(unwrap(await remote.getCanon(sessionId, { workId, archive: true })));
+              }),
+            }, archive ? "收起完整档案" : "查看完整档案（可能含后文）") : null,
+          ),
+          canon.pendingExtraction || canon.reviewCount ? h("div", { style: { color: C.warn } },
+            "正文或引文有变化。待复核 " + (canon.reviewCount ?? 0) + " 项，失效引文已排除。") : null,
+          archive && archive.revision === canon.revision ? h("div", { style: S.card },
+            h("strong", null, "完整档案 · 仅供核对"),
+            archive.characters.map(c => h("div", { key: c.characterId },
+              h("strong", null, c.name),
+              [...c.anchors, ...c.variants.flatMap(v => v.anchors)].map(a =>
+                h("div", { key: a.anchorId }, a.value + " · " + a.status,
+                  a.evidence.map((e, i) => h("div", { key: i, style: S.sub }, (e.unresolved ? "待复核 " : "") + "第" + e.chapterIndex + "章 " + e.quote)))))),
+          ) : null,
           (canon.characters ?? []).map((character) =>
             h("div", { key: character.characterId, style: S.card },
               h("div", { style: { fontWeight: 700, marginBottom: 6 } }, character.name),
@@ -771,6 +841,11 @@ window.__ModuleLoader__.load({
             h("select", { style: S.input, value: profileId, onChange: (event) => setProfileId(event.target.value) },
               profiles.map((profile) => h("option", { key: profile.id, value: profile.id }, profile.label)),
             ),
+            h("label", { style: S.row },
+              h("input", { type: "checkbox", checked: includeDraft, onChange: event => {
+                setIncludeDraft(event.target.checked);
+                setPack(null);
+              } }), "编译时包含未确认的草稿锚点"),
             h("div", { style: S.label }, "套用风格档案"),
             h("select", { style: S.input, value: styleId, onChange: (event) => setStyleId(event.target.value) },
               h("option", { value: "" }, "不套用"),
@@ -778,7 +853,7 @@ window.__ModuleLoader__.load({
             ),
             task === "cover" ? h("div", null,
               h("div", { style: S.label }, "平台预设"),
-              h("select", { style: S.input, value: platformId, onChange: (event) => setPlatformId(event.target.value) },
+              h("select", { style: S.input, value: platformId, onChange: changePlatform },
                 platforms.map((platform) => h("option", { key: platform.id, value: platform.id }, `${platform.label}${platform.status === "unverified" ? "（未核实）" : ""}`)),
               ),
             ) : null,
@@ -848,7 +923,7 @@ window.__ModuleLoader__.load({
             revision.warnings?.length ? h("div", { style: { color: C.warn, fontSize: 11.5 } }, revision.warnings.join("；")) : null,
           ) : null,
           comparison ? h("div", { style: S.card },
-            h("div", { style: S.row }, h("strong", null, "v1 → v2 对比"), h("span", { style: S.chip(C.faint), marginLeft: "auto" }, `${comparison.summary.resolved} 已解决 / ${comparison.summary.persisting} 还在 / ${comparison.summary.introduced} 新引入`)),
+            h("div", { style: S.row }, h("strong", null, "v1 → v2 对比"), h("span", { style: S.chip(C.faint), marginLeft: "auto" }, `${comparison.summary.resolved} 已解决 / ${comparison.summary.persisting} 还在 / ${comparison.summary.introduced} 新引入 / ${comparison.summary.unchecked ?? 0} 未对照`)),
             h("div", { style: { marginTop: 6, color: C.ok, fontSize: 12 } }, `已解决：${(comparison.resolved ?? []).map((item) => `${item.character}${item.kind}`).join("；") || "无"}`),
             h("div", { style: { marginTop: 4, color: C.warn, fontSize: 12 } }, `还在：${(comparison.persisting ?? []).map((item) => `${item.character}${item.kind}`).join("；") || "无"}`),
             h("div", { style: { marginTop: 4, color: C.danger, fontSize: 12 } }, `新引入：${(comparison.introduced ?? []).map((item) => `${item.character}${item.kind}`).join("；") || "无"}`),
@@ -931,19 +1006,29 @@ window.__ModuleLoader__.load({
       }
 
       function renderJobs() {
-        const current = providers.find((provider) => provider.profileId === jobProvider) ?? providers[0];
+        const current = providers.find((provider) => provider.profileId === jobProvider);
         return h("div", null,
           h("div", { style: S.card },
             h("div", { style: S.sub }, "把提示词包提交给你配置的生图后端；结果自动入资产库。真实调用由你显式触发。"),
             h("div", { style: S.label }, "提交到"),
-            h("select", { style: S.input, value: jobProvider, onChange: (event) => setJobProvider(event.target.value) },
-              providers.map((provider) => h("option", { key: provider.profileId, value: provider.profileId }, `${provider.label}（${provider.kind}）`)),
+            h("select", { style: S.input, value: jobProvider, onChange: event => { setJobProvider(event.target.value); setProviderTestResult(null); } },
+              providers.map((provider) => h("option", { key: provider.profileId, value: provider.profileId }, `${provider.label}（${provider.kind} · ${provider.profileId}）`)),
             ),
             h("div", { style: { color: C.muted, fontSize: 11.5, marginTop: 4 } }, current ? `端点：${current.endpoint || "—"}；状态：${current.status}` : "还没有 provider；在下方登记。"),
+            current?.targetError ? h("div", { style: { color: C.warn } }, current.targetError) : null,
             current?.invalidCredential ? h("div", { style: { color: C.danger } }, "旧配置含无效凭据。请在下方清除，并更换曾粘贴的密钥。") : null,
             current ? h("div", { style: { ...S.row, marginTop: 4 } }, h("button", { style: S.ghost, disabled: busy, onClick: () => doTestProvider(current.profileId) }, "测试连接"), providerTestResult ? h("span", { style: { color: providerTestResult.ok ? C.ok : C.danger, fontSize: 11.5 } }, providerTestResult.detail) : null) : null,
             h("div", { style: { ...S.row, marginTop: 8 } },
-              h("button", { style: S.primary, disabled: busy || !pack, onClick: doSubmitJob }, pack ? "提交当前提示词包" : "先编译提示词包"),
+              pack ? h("div", { style: { width: "100%", overflowWrap: "anywhere", fontSize: 12 } },
+                h("strong", null, "提交前核对"),
+                h("div", null, pack.packId + " · 至第 " + pack.input.maxChapterIndex + " 章"),
+                h("div", null, "模型或工作流 · " + (current?.model || current?.workflowId || current?.kind || "未选择")),
+                h("div", null, "发送参考图 " + (pack.output.referencePlan?.slots?.length ?? 0) + " 张"),
+                (pack.output.referencePlan?.slots ?? []).map(slot => h("div", { key: slot.assetId },
+                  slot.assetId + " · " + slot.role + " · " + (canon.characters.find(c => c.characterId === slot.characterId)?.name ?? "通用"))),
+                pack.output.referencePlan?.dropped ? h("div", { style: { color: C.warn } }, "模板容量不足，未选入 " + pack.output.referencePlan.dropped + " 张参考图") : null,
+              ) : null,
+              h("button", { style: S.primary, disabled: busy || !pack || !current || !!current.targetError, onClick: doSubmitJob }, pack ? "提交当前提示词包" : "先编译提示词包"),
               h("button", { style: S.ghost, onClick: () => loadJobs(workId) }, "刷新任务"),
             ),
             h("details", { style: { marginTop: 8 } },
@@ -953,11 +1038,18 @@ window.__ModuleLoader__.load({
                 await loadProviders();
                 flash("已清除旧凭据，其他配置已保留");
               }) }, "清除所选配置的无效凭据") : null,
+              h("div", { style: S.row },
+                h("strong", null, editing ? "编辑 " + editing.label : "新建连接"),
+                editing ? h("button", { style: S.ghost, onClick: () => editProvider(null) }, "取消编辑") : null,
+                current && current.kind !== "mock" && current.profileId !== editing?.profileId
+                  ? h("button", { style: S.ghost, onClick: () => editProvider(current) }, "编辑所选连接") : null,
+              ),
+              editing ? h("div", { style: S.sub }, "原端点 " + editing.endpoint + (editing.credentialConfigured ? " · 同端点留空保留原凭据" : "")) : null,
               h("div", { style: S.label }, "名称"),
               h("input", { style: S.input, value: providerLabel, onChange: (event) => setProviderLabel(event.target.value), placeholder: "本地 ComfyUI" }),
               h("div", { style: S.label }, "类型"),
               h("select", { style: S.input, value: providerKind, onChange: (event) => setProviderKind(event.target.value) },
-                [["comfyui", "ComfyUI"], ["openai-compatible", "OpenAI 兼容"], ["mock", "Mock（离线）"]].map(([id, label]) => h("option", { key: id, value: id }, label)),
+                [["comfyui", "ComfyUI"], ["openai-compatible", "OpenAI 兼容"]].map(([id, label]) => h("option", { key: id, value: id }, label)),
               ),
               h("div", { style: S.label }, "端点"),
               h("input", { style: S.input, value: providerEndpoint, onChange: (event) => setProviderEndpoint(event.target.value), placeholder: "http://127.0.0.1:8188" }),
@@ -992,9 +1084,22 @@ window.__ModuleLoader__.load({
               h("span", { style: S.chip(TONE[job.status] ?? C.faint) }, job.status),
               h("span", { style: { flex: 1, fontSize: 11.5, color: C.muted } }, `${job.providerProfileId} · ${new Date(job.createdAt).toLocaleString()} · 尝试 ${job.attempts ?? 1}`),
               h("button", { style: S.ghost, onClick: () => loadJobs(workId) }, "刷新"),
-              ["failed", "cancelled", "stopped-local"].includes(job.status) ? h("button", { style: S.ghost, disabled: busy, onClick: () => doRetryJob(job) }, "重试") : null,
+              (job.interrupted || ["failed", "cancelled", "stopped-local"].includes(job.status)) && job.target?.digest
+                ? h("div", { style: S.row },
+                  job.remoteId && job.target.kind === "comfyui" ? h("button", {
+                    style: S.ghost, disabled: busy, onClick: () => doRetryJob(job),
+                  }, "取回已有结果") : null,
+                  regenerateId === job.jobId ? h("div", { style: S.row },
+                    h("span", { style: { color: C.warn } }, "会重新提交原提示词包，可能再次计费。"),
+                    h("button", { style: S.ghost, disabled: busy, onClick: () => doRetryJob(job, true) }, "确认重新生成"),
+                    h("button", { style: S.ghost, onClick: () => setRegenerateId("") }, "返回"),
+                  ) : h("button", { style: S.ghost, disabled: busy, onClick: () => setRegenerateId(job.jobId) }, "重新生成"),
+                ) : null,
               ["succeeded", "failed", "cancelled", "stopped-local"].includes(job.status) ? null : h("button", { style: S.ghost, onClick: () => doCancelJob(job) }, "取消"),
             ),
+            job.target ? h("div", { style: S.sub }, [job.target.origin, job.target.model || job.target.workflowId, job.packId, job.remoteId, job.createdAt].filter(Boolean).join(" · ")) :
+              h("div", { style: S.sub }, "旧任务缺少原服务信息，请先核对远端结果。"),
+            job.interrupted || job.needsReview ? h("div", { style: { color: C.warn } }, "待核实 · 请先查询原服务，避免重复生成。") : null,
             job.status === "stopped-local" ? h("div", { style: { color: C.warn } }, "仅本地停止，远端可能仍在执行，请核实后再重试。") : null,
             job.errorMessage ? h("div", { style: { color: C.danger, fontSize: 11.5, marginTop: 4 } }, `${job.errorCode ?? "error"}：${job.errorMessage}`) : null,
             job.result?.assetIds?.length ? h("div", { style: { color: C.muted, fontSize: 11.5, marginTop: 4 } }, `结果资产：${job.result.assetIds.join("、")}（去「资产」查看）`) : null,
@@ -1027,17 +1132,17 @@ window.__ModuleLoader__.load({
               }
             } }),
             h("div", { style: S.label }, "平台"),
-            h("select", { style: S.input, value: platformId, onChange: (event) => setPlatformId(event.target.value) },
+            h("select", { style: S.input, value: platformId, onChange: changePlatform },
               platforms.map((platform) => h("option", { key: platform.id, value: platform.id }, `${platform.label}${platform.status === "unverified" ? "（未核实）" : ""}`)),
             ),
             h("div", { style: S.label }, "版式"),
-            h("select", { style: S.input, value: coverLayout, onChange: (event) => setCoverLayout(event.target.value) },
+            h("select", { style: S.input, value: coverLayout, onChange: event => { setCoverLayout(event.target.value); resetCover(); } },
               [["top", "顶部标题带"], ["bottom", "底部标题带"], ["center", "中部标题带"], ["split", "左右分栏"]].map(([id, label]) => h("option", { key: id, value: id }, label)),
             ),
             h("div", { style: S.label }, "书名"),
-            h("input", { style: S.input, value: coverTitle, onChange: (event) => setCoverTitle(event.target.value), placeholder: canon?.cover?.title || "书名" }),
+            h("input", { style: S.input, value: coverTitle, onChange: event => { setCoverTitle(event.target.value); resetCover(); }, placeholder: canon?.cover?.title || "书名" }),
             h("div", { style: S.label }, "作者名"),
-            h("input", { style: S.input, value: coverAuthor, onChange: (event) => setCoverAuthor(event.target.value), placeholder: "作者名（可空）" }),
+            h("input", { style: S.input, value: coverAuthor, onChange: event => { setCoverAuthor(event.target.value); resetCover(); }, placeholder: "作者名（可空）" }),
             h("div", { style: { ...S.row, marginTop: 8 } },
               h("button", { style: S.ghost, disabled: busy, onClick: doCoverPlan }, "生成构图方案"),
               h("button", { style: S.primary, disabled: busy, onClick: doExportCover }, "导出叠字 PNG"),

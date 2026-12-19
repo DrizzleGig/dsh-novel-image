@@ -1,5 +1,19 @@
 # dsh-novel-image 详情
 
+## 0.4.8 使用与兼容说明
+
+- 首次读取旧作品不自动改写数据。新版编译包使用 `boundaryVersion=2`。升级后重新编译，已绑定旧包的首稿需按新包重新导入。旧图片和旧记录仍在原目录。
+- 普通设定读取会隐藏范围外及无法核实的引文。面板的“查看完整档案”供作者核对原始内容，可能含后文。重抽省略章节上限会沿用当前范围，显式提高上限只能到已导入的章节。旧引文能唯一匹配时更新章号，无法核对的项目不参与提示词。作者仍需检查同句重复、语义变化和人为改写。
+- `image_incremental_plan` 的 `contentAffectedPacks` 表示变更落在包的章节范围内，`affectedPacks` 表示应用后需要重新编译的现行包。规划和应用请使用相同的 `maxChapterIndex` 与 `reextract`。先更新正文、未重抽时，可以按当前范围重新抽取，或再传同一正文并设置 `reextract=true`。
+- 面板显示已选连接、模型或工作流、提示词包、章节上限及引用图片。取消、换绑或替换所选图片后，请重新编译。已经开始发送的请求无法保证撤回。自然语言模板的参考图容量为 0，编译时请留意丢弃提示。
+- 新建连接与编辑所选连接分开。编辑同一端点时，凭据留空保留原有有效引用。更换端点请重新填写引用或另建连接。模型工具不得覆盖已有凭据配置。
+- `image_retry_job` 支持 `recoverOnly=true`。此模式只取回已知 ComfyUI 任务，缺少原编号时拒绝操作。有远端编号时默认执行查询与下载。需要重画时另传 `regenerate=true`，可能再次计费，两项不能同时启用。连接或工作流与原快照不符时，请先核对原服务。旧任务缺少快照时仅供查看。OpenAI 兼容同步请求没有可据此恢复的远端任务编号。
+- 图片校验检查容器结构、关键字段和声明类型，未对所有像素做解码。读图需返回明确的 `vision:true`。锁定项缺失或未确认时总评至少为 major。两次审稿只有一侧有结论的项目列入 `unchecked`。
+
+### 已知限制
+
+当前长章仍会按约 3,000 字符切段并单独编号。大量历史任务仍按文件扫描。首次导入及多图结果入库遇到磁盘异常时仍可能留下部分文件。旧引文的原句存在不保证每个模型推断都有充分依据。参考图撤销、去重与中断保护以单 Host 为前提，外部服务的实际执行及计费以其记录为准。
+
 ## 定位
 
 DSH 小说插件系列的“视觉设定”层。它不训练模型，也不自动出图；它做三件事：
@@ -66,7 +80,7 @@ DSH 小说插件系列的“视觉设定”层。它不训练模型，也不自�
 ## 0.3 / 0.4 任务与连接器
 
 - **Provider**：`image_list_providers` / `image_save_provider` / `image_test_provider`；mock、ComfyUI、OpenAI 兼容、manual；只存端点/模型/workflow/credentialRef，不存明文 Key。
-- **任务**：`image_submit_job` / `image_job_status` / `image_list_jobs` / `image_cancel_job` / `image_retry_job`；状态机 `queued → submitting → running → succeeded/failed/cancelled`；失败可重试为新 job。
+- **任务**：`image_submit_job` / `image_job_status` / `image_list_jobs` / `image_cancel_job` / `image_retry_job`；状态机 `queued → submitting → running → succeeded/failed/cancelled`；已有 ComfyUI 远端编号时默认取回原任务。确认重新生成后才会为该结果另建任务。
 - **ComfyUI**：workflow 模板（`image_save_workflow` / `image_list_workflows`）、`/prompt`、`/history`、`/view`、`/upload/image` 参考图、`{{positive}}/{{negative}}/{{width}}/{{height}}/{{seed}}/{{ref_image}}` 绑定。
 - **OpenAI 兼容**：`/v1/images/generations` 与 `/v1/images/edits`（单参考图）；`credentialRef=env:NAME`；429 自动重试（只 429）。
 - **增量**：`image_incremental_plan` / `image_apply_incremental`；重抽保留 locked/confirmed 锚点与变体。
@@ -117,6 +131,6 @@ DSH 小说插件系列的“视觉设定”层。它不训练模型，也不自�
 - LLM 补充抽取只读前 6 章，避免一次烧太多 token；更多章节需分批。
 - 标签方言是小词表翻译 + 原始中文兜底，不保证 SD 模型一定吃；复杂意象用自然语言包。
 - 0.1 的“章节备注”不是完整变体系统；完整 overlay 在 0.2。
-- 首稿回改只做单张，不做 v1/v2 对比链（0.2）。
+- 每次读图处理单张首稿，可对比两次审稿的锚点结论。
 - 平台封面规格会变；预设带 `status/lastVerified`，发布前复核。
 

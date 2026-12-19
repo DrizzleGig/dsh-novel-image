@@ -670,7 +670,7 @@ const tools = [
       }
       const service = await serviceFor(args, exec);
       if (Object.hasOwn(args, "credentialRef")) fail("bad-credential-ref", "请在插件界面配置凭据引用");
-      return service.saveProvider(args);
+      return service.saveProvider(args, { fromTool: true });
     }),
   },
   {
@@ -772,12 +772,13 @@ const tools = [
   },
   {
     name: "image_incremental_plan",
-    description: "对比新正文与已导入章节 hash，列出新增/修改/删除章节和受影响提示词包；不改数据、不自动重抽。",
+    description: "预览章节和标题变化。affectedPacks 为需重新编译的包，contentAffectedPacks 为正文范围命中变化的包。",
     parameters: {
       type: "object",
       properties: {
         dir: dirParam,
         maxChapterIndex: { type: "integer", minimum: 1 },
+        reextract: { type: "boolean", description: "与应用时保持一致，计入待补抽导致的旧包失效" },
         workId: { type: "string" },
         text: { type: "string", description: "更新后的完整正文（TXT/MD 文本）" },
       },
@@ -787,7 +788,7 @@ const tools = [
     output,
     execute: guarded(async (args, exec) => {
       const service = await serviceFor(args, exec);
-      return service.incrementalPlan({ workId: String(args.workId), text: String(args.text), maxChapterIndex: args.maxChapterIndex });
+      return service.incrementalPlan({ reextract: args.reextract === true, workId: String(args.workId), text: String(args.text), maxChapterIndex: args.maxChapterIndex });
     }),
   },
   {
@@ -821,10 +822,11 @@ const tools = [
   },
   {
     name: "image_retry_job",
-    description: "把失败/取消/本地停止的任务按同一 pack/provider 重跑为新 job；原 job 保留审计。",
+    description: "有远端编号时默认查询和下载已有结果，recoverOnly 禁止重投。仅在作者明确要求重新生成时设置 regenerate=true，可能再次计费。",
     parameters: {
       type: "object",
-      properties: { dir: dirParam, workId: { type: "string" }, jobId: { type: "string" } },
+      properties: { dir: dirParam, workId: { type: "string" }, jobId: { type: "string" },
+        regenerate: { type: "boolean" }, recoverOnly: { type: "boolean" } },
       required: ["dir", "workId", "jobId"],
       additionalProperties: false,
     },
@@ -832,7 +834,7 @@ const tools = [
     timeoutMs: 180000,
     execute: guarded(async (args, exec) => {
       const service = await serviceFor(args, exec);
-      return service.retryJob({ workId: String(args.workId), jobId: String(args.jobId) });
+      return service.retryJob({ workId: String(args.workId), jobId: String(args.jobId), regenerate: args.regenerate === true, recoverOnly: args.recoverOnly === true });
     }),
   },
   {
