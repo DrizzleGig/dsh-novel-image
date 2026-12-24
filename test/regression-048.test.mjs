@@ -97,6 +97,47 @@ test("incremental preview reports global invalidation and title-only changes", a
   assert.equal((await s.getWork(workId)).chapters[0].title, "第1章 起点");
 });
 
+test("named clauses keep separate outfits and a portrait does not reinsert the other character through a scene", async t => {
+  const s = await setup(t);
+  const text = "风雨夜里，沈砚披着青灰鹤氅，白露穿着红色长裙。沈砚见白露撑着纸伞。";
+  const { workId } = await s.importText({ text, characterNames: ["沈砚", "白露"] });
+  const canon = await s.getCanon(workId);
+  assert.ok(canon.scenes[0].summary.includes("青灰鹤氅"));
+  assert.deepEqual(canon.characters.map(c => c.anchors.map(a => a.value)), [["青灰鹤氅"], ["红色长裙"]]);
+  const target = canon.characters[1];
+  assert.equal(target.anchors[0].evidence[0].quote, "白露穿着红色长裙。");
+  for (const task of ["portrait", "sheet"]) {
+    const pack = await compile(s, workId, { task, characterIds: [target.characterId] });
+    assert.match(pack.output.positive, /红色长裙/);
+    assert.doesNotMatch(pack.output.positive, /沈砚|青灰鹤氅|纸伞/);
+  }
+  assert.match((await compile(s, workId, { task: "scene" })).output.positive, /风雨夜里/);
+});
+
+test("editing a visible variant preserves the base look and respects locked and hidden decisions", async t => {
+  const s = await setup(t);
+  const workId = await make(s, first + "\n第2章 出门\n沈砚走出客栈。");
+  const baseId = await lock(s, workId);
+  const before = await s.getCanon(workId);
+  const { variant } = await s.addVariant({ workId, characterId: before.characters[0].characterId,
+    label: "夜行", fromChapter: 2, expectedRevision: before.revision });
+  const anchorId = variant.anchors.find(a => a.kind === "clothing").anchorId;
+  const update = async patch => s.updateAnchor({ workId, anchorId, patch, expectedRevision: (await s.getCanon(workId)).revision });
+  await assert.rejects(update({ value: "藏蓝斗篷" }), { code: "anchor-locked" });
+  await update({ status: "confirmed", unlock: true });
+  const { canon, anchor } = await update({ value: "藏蓝斗篷" });
+  assert.equal(anchor.value, "藏蓝斗篷");
+  assert.equal(canon.characters[0].anchors.find(a => a.anchorId === baseId).status, "locked");
+  const early = await compile(s, workId, { chapterIndex: 1 });
+  const later = await compile(s, workId, { chapterIndex: 2 });
+  assert.match(early.output.positive, /青灰鹤氅/);
+  assert.doesNotMatch(early.output.positive, /藏蓝斗篷/);
+  assert.match(later.output.positive, /藏蓝斗篷/);
+  assert.doesNotMatch(later.output.positive, /青灰鹤氅/);
+  await s.extractCanon({ workId, ...actor, maxChapterIndex: 1, expectedRevision: canon.revision });
+  await assert.rejects(update({ value: "外套" }), { code: "anchor-not-found" });
+});
+
 test("copying a variant preserves drafts and locks, overflow does not bump revision", async t => {
   const s = await setup(t), workId = await make(s);
   await lock(s, workId);

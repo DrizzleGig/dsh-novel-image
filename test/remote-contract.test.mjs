@@ -11,6 +11,7 @@ test("remote contract has unique ids and the expected panel methods", () => {
     "status",
     "importText",
     "getWork",
+    "chapterMap", "reviewIdentity", "storyboard", "openPack", "versions",
     "extractCanon",
     "getCanon",
     "updateAnchor",

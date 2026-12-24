@@ -140,6 +140,119 @@ const mockPanel = (remote = {}, runtime = {}) => mount({
 }, runtime);
 const edit = (ui, key, value, next) => ui.render().find(n => n.props?.[key] === value).props.onChange({ target: { value: next } });
 
+test("Web host envelopes show works, prompts and real failures", async () => {
+  const wrapped = value => async () => ({ ok: true, value });
+  const ui = await mockPanel({
+    status: wrapped({ version: "host-version", works: [{ workId: "book", title: "渡口" }] }),
+    getCanon: wrapped({ workId: "book", revision: 1, characters: [], scenes: [] }),
+    compile: wrapped({ workId: "book", packId: "p", input: { canonRevision: 1 }, output: { positive: "wrapped-prompt" } }),
+    exportPack: wrapped({ content: "wrapped-paste" }),
+    submitJob: async () => ({ ok: false, error: { message: "模拟提交被拒绝" } }),
+  });
+  const shown = text => ui.render().some(n => n.children.includes(text));
+  assert.ok(shown("host-version"));
+  await ui.click("提示词");
+  await ui.click("编译提示词包");
+  assert.ok(shown("wrapped-prompt") && shown("wrapped-paste"));
+  await ui.click("任务");
+  await ui.click("提交当前提示词包");
+  assert.ok(shown("模拟提交被拒绝"));
+});
+
+test("changing a prompt choice prevents copying or sending the previous pack", async () => {
+  const ui = await mockPanel();
+  for (const [from, to] of [["qidian", "fanqie"], ["natural-zh", "sd-tags"], ["cover", "portrait"]]) {
+    await ui.click("提示词");
+    await ui.click("编译提示词包");
+    assert.ok(ui.button("复制主提示词"));
+    edit(ui, "value", from, to);
+    assert.equal(ui.button("复制主提示词"), undefined);
+    await ui.click("任务");
+    assert.ok(ui.button("先编译提示词包").disabled);
+  }
+});
+
+test("a late compile cannot re-enable the wrong tool or lose the selected character and chapter", async () => {
+  let finish, captured;
+  const ui = await mockPanel({
+    getCanon: async () => ({ workId: "book", revision: 1, maxChapterIndex: 3,
+      characters: ["A", "B"].map(characterId => ({ characterId, name: characterId, anchors: [] })) }),
+    compile: async (_, options) => {
+      captured = options;
+      return new Promise(resolve => { finish = resolve; });
+    },
+  });
+  await ui.click("为此人做立绘");
+  const actor = ui.render().find(n => n.tag === "label" && n.children.includes("画面主角"));
+  actor.children.find(n => n.tag === "select").props.onChange({ target: { value: "B" } });
+  edit(ui, "placeholder", "3", "2");
+  const pending = ui.click("编译提示词包");
+  edit(ui, "value", "natural-zh", "sd-tags");
+  finish({ workId: "book", packId: "old", input: { canonRevision: 1, characterIds: ["B"] }, output: { positive: "old" } });
+  await pending;
+  assert.equal(captured.task, "portrait");
+  assert.equal(captured.chapterIndex, 2);
+  assert.deepEqual([...captured.characterIds], ["B"]);
+  assert.equal(ui.button("复制主提示词"), undefined);
+  await ui.click("任务");
+  assert.ok(ui.button("先编译提示词包").disabled);
+});
+
+test("batch imports preserve role and note, and rejected Web replies are not counted", async () => {
+  const seen = [];
+  const ui = await mockPanel({
+    importAsset: async (_, opts) => {
+      seen.push(opts);
+      return seen.length === 1 ? { ok: true, value: {} } : { ok: false, error: { message: "格式无效" } };
+    },
+  }, { FileReader: class { readAsDataURL() { this.result = "data:image/png;base64,YQ=="; this.onload(); } } });
+  await ui.click("资产");
+  edit(ui, "placeholder", "来源/许可备注（可空）", "合成测试");
+  edit(ui, "value", "face", "outfit");
+  const input = ui.render().find(n => n.props?.multiple);
+  await input.props.onChange({ target: { files: [{ type: "image/png" }, { type: "image/png" }] } });
+  await ui.settle();
+  assert.equal(seen.length, 2);
+  assert.ok(seen.every(asset => asset.kind === "outfit" && asset.note === "合成测试"));
+  assert.ok(ui.render().some(n => n.props?.role === "alert" && n.children.join("").includes("1/2 张。格式无效")));
+});
+
+test("a short text without detected names can be repaired in place", async () => {
+  const requests = [];
+  const ui = await mockPanel({
+    extractCanon: async (_, opts) => {
+      requests.push(opts);
+      return { workId: opts.workId, revision: 2, characters: [{ characterId: "a", name: "陆宁", anchors: [] }] };
+    },
+  });
+  assert.ok(ui.button("补充并抽取").disabled);
+  edit(ui, "aria-label", "补充角色名", "陆宁，陆宁");
+  await ui.click("补充并抽取");
+  assert.deepEqual(JSON.parse(JSON.stringify(requests)), [{ workId: "book", expectedRevision: 1, characterNames: ["陆宁"] }]);
+  assert.ok(ui.button("为此人做立绘"));
+});
+
+test("only legal author decisions are offered, with explicit unlock and reopen", async () => {
+  const decisions = [];
+  const canon = (status) => ({ workId: "book", revision: decisions.length + 1, maxChapterIndex: 1,
+    characters: [{ name: "沈砚", characterId: "c", anchors: [{ anchorId: "a", value: "青灰", kind: "color", status }] }] });
+  const ui = await mockPanel({
+    getCanon: async () => canon("draft"),
+    updateAnchor: async (_, { patch }) => { decisions.push(patch); return { canon: canon(patch.status) }; },
+  });
+  assert.equal(ui.button("锁定"), undefined);
+  await ui.click("确认");
+  await ui.click("锁定");
+  assert.equal(ui.button("否决"), undefined);
+  await ui.click("解锁");
+  await ui.click("否决");
+  await ui.click("恢复为草稿");
+  assert.deepEqual(JSON.parse(JSON.stringify(decisions)), [
+    { status: "confirmed" }, { status: "locked" }, { status: "confirmed", unlock: true },
+    { status: "rejected" }, { status: "draft", reopen: true },
+  ]);
+});
+
 test("two Chinese labels save distinct connections and only explicit editing updates one", async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "image-label-"));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
@@ -159,11 +272,11 @@ test("two Chinese labels save distinct connections and only explicit editing upd
   await ui.click("任务");
   for (const label of ["本地绘图", "备用绘图"]) {
     edit(ui, "placeholder", "本地 ComfyUI", label);
-    await ui.click("保存 provider");
+    await ui.click("保存连接");
   }
   await ui.click("编辑所选连接");
   edit(ui, "placeholder", "本地 ComfyUI", "第二台");
-  await ui.click("保存 provider");
+  await ui.click("保存连接");
   assert.deepEqual((await s.listProviders()).slice(1).map(p => p.label).sort(), ["本地绘图", "第二台"].sort());
 });
 
